@@ -50,10 +50,22 @@ async def chat(req: ChatRequest):
     _ensure_session(app, session_id)
 
     # 收集流式输出为完整回复
+    # process_message_stream 会 yield (kind, data) 元组（如
+    # ('content', text)、('reasoning', text)、('tool_call', dict)），
+    # 非流式接口只需拼接 content 文本，其余事件忽略。
     full_reply = []
-    for chunk in app.process_message_stream(
+    for item in app.process_message_stream(
             req.message, sender=req.sender, session_id=session_id):
-        full_reply.append(chunk)
+        if isinstance(item, tuple):
+            kind, data = item
+            if kind != 'content':
+                continue
+            chunk = data
+        else:
+            # 兼容旧的纯字符串 yield
+            chunk = item
+        if chunk:
+            full_reply.append(chunk)
 
     reply = ''.join(full_reply)
     elapsed = (time.monotonic() - t0) * 1000
